@@ -116,6 +116,7 @@ Render's own free Postgres is not used because it is deleted 30 days after creat
 - **AI commentary shares a free quota.** Free tiers allow a few hundred requests a day and the demo bowls about 34,000 balls a day. So six balls go into one request, and only while someone is watching. Every ball gets an instant line built from its own data, and the AI line replaces it a few seconds later. Lines from AI are labelled in the feed.
 - **The demo teams and players are fictional.** There is no feed from real matches.
 - **A free host can restart at any time.** The match resumes from the database at the next ball. Nothing is lost, but there can be a gap in time.
+- **Free hosting has monthly caps.** The simulator sends about 1.8 GB a month to the database out of Render's 5 GB, and an open match page uses roughly 3 MB an hour. Render's 750 free hours are shared by a whole workspace, and one always-on service needs 744 in a 31 day month, so nothing else free should run beside it.
 - **Voice questions need Chrome, Edge or Safari.** The button is hidden elsewhere. On iPhone, wicket alerts need the app added to the Home Screen first.
 
 ## AI usage log
@@ -123,5 +124,5 @@ Render's own free Postgres is not used because it is deleted 30 days after creat
 | What | How AI was used |
 |---|---|
 | Planning, code, tests and documentation | Written with Claude (Anthropic) working as a coding agent from the problem statement. Commits carry a `Co-Authored-By` line. |
-| Checks | Claude ran the test suite, the browser journeys and the load test, and fixed what they found: a stale scorecard on offline reload, a wrong library import, and first innings data being resent with every ball. |
+| Checks | Claude ran the test suite, the browser journeys and the load test, and fixed what they found: a stale scorecard on offline reload, a wrong library import, first innings data being resent with every ball, and database traffic that would have used up the free plan. |
 | Inside the product | Gemini and Groq models write commentary and innings highlights, answer questions and moderate chat, always behind the checks described in `ARCHITECTURE.md`. |

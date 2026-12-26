@@ -30,9 +30,9 @@ export class Simulator {
 
   private async tick() {
     try {
-      const live = (await this.matches.list()).filter((m) => m.live);
+      const live = await this.matches.liveIds();
       // The small gap guard stops a new leader from bowling on top of the old one's last ball.
-      const results = await Promise.allSettled(live.map((m) => this.matches.bowl(m.id, this.holder, this.intervalMs * 0.5)));
+      const results = await Promise.allSettled(live.map((id) => this.matches.bowl(id, this.holder, this.intervalMs * 0.5)));
       const failed = results.find((r) => r.status === 'rejected');
       if (failed) throw failed.reason;
       const bowled = results.filter((r) => r.status === 'fulfilled' && r.value).length;

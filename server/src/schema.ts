@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS matches (
   live          boolean NOT NULL DEFAULT false,
   last_seq      integer NOT NULL DEFAULT 0,
   last_ball_at  timestamptz,
+  -- Scoring state after last_seq. The finished first innings has its own column so that it is
+  -- written once per innings instead of once per ball.
   state         jsonb NOT NULL,
+  first_innings jsonb,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 

@@ -62,10 +62,10 @@ export function apiRoutes(s: Services) {
 
   /* Matches */
   api.get('/matches', async (_req, res) => {
-    res.json({ matches: (await matches.list()).map((m) => ({ ...matchView(m), viewers: hub.viewers(m.id) })) });
+    res.json({ matches: await Promise.all(s.matchIds.map((m) => hub.view(m))) });
   });
   api.get('/matches/:id', async (req, res) => {
-    res.json({ match: { ...matchView(await matches.get(id(req))), viewers: hub.viewers(id(req)) } });
+    res.json({ match: await hub.view(id(req)) });
   });
   api.get('/matches/:id/balls', async (req, res) => {
     const raw = req.query.since;
@@ -97,8 +97,8 @@ export function apiRoutes(s: Services) {
     res.json({ predictions: await predictions.mine(id(req), req.user!.id) });
   });
   api.get('/matches/:id/leaderboard', async (req, res) => {
-    const match = await matches.get(id(req));
-    res.json({ leaderboard: await predictions.leaderboard(match.id, req.query.scope === 'game' ? match.state.round : null) });
+    const match = await hub.view(id(req));
+    res.json({ leaderboard: await predictions.leaderboard(match.id, req.query.scope === 'game' ? match.round : null) });
   });
 
   /* Chat: rate limit, then moderation, then storage, then broadcast. */
@@ -168,7 +168,7 @@ export function apiRoutes(s: Services) {
       totals: rows[0], instance: s.bus.instance, redis: s.bus.redis?.status ?? 'not configured', uptimeSeconds: Math.round(process.uptime()),
       memoryMb: Math.round(process.memoryUsage().rss / 1048576), simulator: s.simulator.status, hub: s.hub.stats,
       commentary: s.commentary.stats, moderation: s.moderator.stats, ai: s.llm.status(),
-      matches: (await matches.list()).map((m) => ({ ...matchView(m), viewers: hub.viewers(m.id) })),
+      matches: await Promise.all(s.matchIds.map((m) => hub.view(m))),
     });
   });
 

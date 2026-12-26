@@ -6,13 +6,13 @@ import type { Matches } from './matches.js';
 
 export class Push {
   publicKey: string | null = null;
-  constructor(private db: Db, private matches: Matches) {}
+  constructor(private db: Db, private matches: Matches, private contact: string) {}
 
   async start() {
     // Keys are made once and shared by all instances through the database.
     await this.db.query(`INSERT INTO app_settings (key, value) VALUES ('vapid', $1) ON CONFLICT DO NOTHING`, [JSON.stringify(webpush.generateVAPIDKeys())]);
     const { rows } = await this.db.query(`SELECT value FROM app_settings WHERE key = 'vapid'`);
-    webpush.setVapidDetails('https://github.com/kjeevan5125/krikbuzz-live', rows[0].value.publicKey, rows[0].value.privateKey);
+    webpush.setVapidDetails(this.contact, rows[0].value.publicKey, rows[0].value.privateKey);
     this.publicKey = rows[0].value.publicKey;
     this.matches.onBowled((b) => {
       if (b.row.wicketKind) {

@@ -27,7 +27,7 @@ const toBall = (r: any): BallRow => ({
 
 const toMatch = (r: any): MatchRecord => ({
   id: r.id, title: r.title, venue: r.venue, teams: r.teams, oversLimit: r.overs_limit, permanent: r.permanent,
-  live: r.live, lastSeq: r.last_seq, lastBallAt: r.last_ball_at, state: r.state,
+  live: r.live, lastSeq: r.last_seq, lastBallAt: r.last_ball_at, state: { ...r.state, first: r.first_innings },
 });
 
 export interface BowledBall extends ApplyResult {
@@ -39,6 +39,8 @@ export class Matches {
   private listeners: ((b: BowledBall) => void)[] = [];
   /** Squads never change, so they are read once. */
   private teams = new Map<string, Teams>();
+  /** The match as this instance last wrote it. Used only when its seq still equals the locked row's. */
+  private written = new Map<string, MatchRecord>();
 
   constructor(private db: Db, private bus: Bus, private rng: () => number = Math.random) {}
 
@@ -50,6 +52,11 @@ export class Matches {
   async list(): Promise<MatchRecord[]> {
     const { rows } = await this.db.query('SELECT * FROM matches ORDER BY permanent DESC, id');
     return rows.map(toMatch);
+  }
+
+  async liveIds(): Promise<string[]> {
+    const { rows } = await this.db.query({ name: 'live-ids', text: 'SELECT id FROM matches WHERE live' });
+    return rows.map((r) => r.id);
   }
 
   async get(id: string): Promise<MatchRecord> {
@@ -90,31 +97,40 @@ export class Matches {
    */
   async bowl(id: string, holder?: string, minGapMs = 0): Promise<BowledBall | null> {
     const bowled = await transaction(this.db, async (tx) => {
-      const { rows } = await tx.query(
-        `SELECT *, extract(epoch FROM clock_timestamp() - last_ball_at) * 1000 AS idle_ms FROM matches WHERE id = $1 FOR UPDATE`, [id]);
+      // Only small columns are read on every ball. The full record is about 5 KB, and at 34,000
+      // balls a day re-reading and re-sending it would use up a free host's monthly traffic.
+      const { rows } = await tx.query({
+        name: 'lock-match', values: [id],
+        text: 'SELECT live, last_seq, extract(epoch FROM clock_timestamp() - last_ball_at) * 1000 AS idle_ms FROM matches WHERE id = $1 FOR UPDATE',
+      });
       if (!rows[0]) throw new ApiError(404, 'MATCH_NOT_FOUND', 'There is no match with that id.');
-      const match = toMatch(rows[0]);
       if (holder !== undefined) {
-        if (!match.live || !(await this.takeLease(tx, id, holder))) return null;
+        if (!rows[0].live || !(await this.takeLease(tx, id, holder))) return null;
         if (rows[0].idle_ms !== null && Number(rows[0].idle_ms) < minGapMs) return null;
       }
+      const known = this.written.get(id);
+      const match: MatchRecord = known?.lastSeq === rows[0].last_seq
+        ? { ...known!, live: rows[0].live }
+        : toMatch((await tx.query('SELECT * FROM matches WHERE id = $1', [id])).rows[0]);
       const delivery = generateDelivery(match.state, match.teams, match.oversLimit, this.rng);
       const result = applyDelivery(match.state, delivery, match.teams, match.oversLimit, this.rng);
       const row = await this.store(tx, match, result);
       return { ...result, match, row };
     });
     if (!bowled) return null;
+    this.written.set(id, bowled.match); // After commit, so a rolled back ball is never remembered.
     this.bus.publish({ kind: 'ball', matchId: id, ball: ballMessage(id, bowled.match.teams, bowled.row), state: matchView(bowled.match) });
     for (const listener of this.listeners) listener(bowled);
     return bowled;
   }
 
   private async takeLease(tx: Tx, id: string, holder: string) {
-    const { rowCount } = await tx.query(
-      `INSERT INTO sim_leases (match_id, holder, expires_at) VALUES ($1, $2, clock_timestamp() + $3 * interval '1 millisecond')
+    const { rowCount } = await tx.query({
+      name: 'take-lease', values: [id, holder, LEASE_MS],
+      text: `INSERT INTO sim_leases (match_id, holder, expires_at) VALUES ($1, $2, clock_timestamp() + $3 * interval '1 millisecond')
        ON CONFLICT (match_id) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at
        WHERE sim_leases.holder = excluded.holder OR sim_leases.expires_at < clock_timestamp()`,
-      [id, holder, LEASE_MS]);
+    });
     return rowCount === 1;
   }
 
@@ -125,14 +141,21 @@ export class Matches {
   private async store(tx: Tx, match: MatchRecord, r: ApplyResult): Promise<BallRow> {
     const seq = match.lastSeq + 1;
     const b = r.ball;
-    const { rows } = await tx.query(
-      `INSERT INTO balls (match_id, seq, round, innings, over_no, ball_no, batter_runs, extras, batter_id, non_striker_id, bowler_id,
+    const { rows } = await tx.query({
+      name: 'store-ball',
+      text: `INSERT INTO balls (match_id, seq, round, innings, over_no, ball_no, batter_runs, extras, batter_id, non_striker_id, bowler_id,
          out_id, fielder_id, score_runs, score_wickets, score_legal_balls, target, is_legal, extra_type, wicket_kind, length, shot, zone, bowled_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23, clock_timestamp()) RETURNING bowled_at`,
-      [match.id, seq, b.round, b.innings, b.over, b.ball, b.batterRuns, b.extras, b.batterId, b.nonStrikerId, b.bowlerId,
-        b.outId, b.fielderId, b.scoreRuns, b.scoreWickets, b.scoreLegalBalls, b.target, b.isLegal, b.extraType, b.wicketKind, b.length, b.shot, b.zone]);
+      values: [match.id, seq, b.round, b.innings, b.over, b.ball, b.batterRuns, b.extras, b.batterId, b.nonStrikerId, b.bowlerId,
+        b.outId, b.fielderId, b.scoreRuns, b.scoreWickets, b.scoreLegalBalls, b.target, b.isLegal, b.extraType, b.wicketKind, b.length, b.shot, b.zone],
+    });
     const bowledAt: Date = rows[0].bowled_at;
-    await tx.query('UPDATE matches SET last_seq = $2, last_ball_at = $3, state = $4 WHERE id = $1', [match.id, seq, bowledAt, JSON.stringify(r.state)]);
+    const { first, ...state } = r.state;
+    await tx.query({
+      name: 'save-state', text: 'UPDATE matches SET last_seq = $2, last_ball_at = $3, state = $4 WHERE id = $1',
+      values: [match.id, seq, bowledAt, JSON.stringify(state)],
+    });
+    if (r.inningsEnded) await tx.query('UPDATE matches SET first_innings = $2 WHERE id = $1', [match.id, first && JSON.stringify(first)]);
 
     if (r.overEnded) await this.scoreOver(tx, match.id, r.overEnded);
     if (r.inningsEnded) {

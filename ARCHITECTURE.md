@@ -77,6 +77,7 @@ erDiagram
 - **`round`** is the game number. The demo plays game after game under one match id, and `seq` never restarts. Predictions belong to a round, so "innings 1, over 0" can be predicted again in the next game.
 - **`UNIQUE (match_id, round, innings, over_no, user_id)`** stops double predictions, even when ten requests arrive at once.
 - **`matches.state`** holds the full scoring state. It is a cache of what the balls say; a test recounts the balls and compares.
+- **Traffic.** Each ball reads only `last_seq` and a few small columns. The instance that bowled the last ball already has the full state in memory, and uses it only if its `seq` matches the locked row. The finished first innings has its own column, written once. This cut database traffic from about 16 GB to 2.2 GB a month, measured through a counting proxy.
 - **Size.** A ball takes about 160 bytes with its index, measured on 144,000 rows. Players are stored as small numbers, and fallback commentary is worked out when read. That is about 200 MB from 26 December to 31 January, so every ball is kept.
 
 ## Reconnection: how a fan gets missed balls
@@ -104,6 +105,8 @@ sequenceDiagram
 ```
 
 The risky moment is the change from replay to live. A ball bowled during replay is not pushed to that socket. The loop simply finds that the cursor is behind the newest ball and keeps going. Checking "am I caught up?" and switching to live happen in one JavaScript tick, so no ball can land between them. There is no buffer to merge and nothing to de-duplicate.
+
+A tab left in the background for two minutes closes its socket, and catches up the same way when it is opened again.
 
 The client checks again. It ignores a `seq` it has seen, and if it ever sees a jump it reconnects from its cursor. It waits longer after each failure, with random jitter, so a restart does not bring everyone back in the same second.
 
@@ -156,7 +159,7 @@ Delay grows in line with fans, because one thread writes to every socket in turn
 **Then, in order:**
 
 1. **Bandwidth.** About 2.3 KB per fan per ball is roughly 95 MB/s at 100,000. Sending only what changed instead of the innings card would cut most of it.
-2. **Reconnect storms.** If an instance dies, its fans return together. Recent balls come from memory and clients add jitter, so Postgres is barely touched, but TLS handshakes are heavy.
+2. **Reconnect storms.** If an instance dies, its fans return together. Recent balls come from memory and clients add jitter, so Postgres is barely touched (scoreboards are read from memory too), but TLS handshakes are heavy.
 3. **Chat.** One message goes to everyone, so 50 messages a second is 5 million sends a second. Chat would need rooms of a few thousand fans, or batching.
 4. **AI quota.** Moderation and questions grow with fans. Commentary does not, since it is written once per ball.
 

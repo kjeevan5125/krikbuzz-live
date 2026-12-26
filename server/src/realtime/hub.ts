@@ -279,6 +279,11 @@ export class Hub {
       if (room.clients.size) this.toAll(room, { type: 'presence', matchId: room.matchId, viewers: this.viewers(room.matchId) });
   }
 
+  /** The current scoreboard from memory, so reading it never costs a database query. */
+  async view(matchId: string) {
+    return { ...(await this.room(matchId)).state, viewers: this.viewers(matchId) };
+  }
+
   viewers(matchId: string) {
     let total = this.ready.get(matchId)?.clients.size ?? 0;
     for (const [instance, r] of this.remote)

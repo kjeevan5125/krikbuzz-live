@@ -31,9 +31,10 @@ export async function buildServer(config: Config, options: { fetcher?: typeof fe
   const hub = new Hub(matches, bus);
   const llm = new Llm(config.ai, options.fetcher);
   const auth = new Auth(db, config.jwtSecret);
-  const push = new Push(db, matches);
+  const push = new Push(db, matches, config.publicUrl?.startsWith('https://') ? config.publicUrl : 'https://krikbuzz.example');
+  const matchIds = (await matches.list()).map((m) => m.id);
   const services = {
-    db, bus, matches, hub, llm, auth, push,
+    matchIds, db, bus, matches, hub, llm, auth, push,
     predictions: new Predictions(db),
     limiter: new RateLimiter(bus.redis),
     moderator: new Moderator(llm),
@@ -83,7 +84,7 @@ export async function buildServer(config: Config, options: { fetcher?: typeof fe
 
   const server = createServer(app);
   hub.attach(server);
-  await hub.preload((await matches.list()).map((m) => m.id));
+  await hub.preload(matchIds);
   if (config.simulator) services.simulator.start();
 
   return {

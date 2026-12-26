@@ -139,7 +139,11 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
     };
     void (cursor.current === null ? start() : connect());
 
+    let hiddenTimer = 0;
     const wake = () => {
+      window.clearTimeout(hiddenTimer);
+      // A tab nobody has looked at for two minutes lets go. Coming back replays what it missed.
+      if (document.hidden) hiddenTimer = window.setTimeout(() => { const old = ws; ws = null; old?.close(); }, 120_000);
       if (stopped || cursor.current === null || document.hidden) return;
       if (!ws || ws.readyState > WebSocket.OPEN) { failures = 0; connect(); }
     };
@@ -161,6 +165,7 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
       stopped = true;
       save();
       clearTimeout(timer);
+      clearTimeout(hiddenTimer);
       clearInterval(stale);
       clearInterval(saver);
       removeEventListener('online', wake);
