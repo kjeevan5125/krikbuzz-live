@@ -4,7 +4,7 @@ A real-time cricket match centre. Follow every ball, predict the next over, chat
 
 **Live:** https://krikbuzz-live-z52z.onrender.com
 
-A demo match (id `demo`) is always being played. The server bowls a ball every 2.5 seconds, forever, whether or not anyone is watching.
+The demo match (id `demo`) never stops. The server bowls a ball every 2.5 seconds, even when nobody has the site open.
 
 ## Test logins
 
@@ -23,7 +23,7 @@ These two accounts exist for reviewers. The admin account can bowl extra balls, 
 | M2 | Sequenced ball feed, scoreboard with legal overs, extras, wickets, run rate | Done | `cricket/engine.ts`, `services/matches.ts` |
 | M3 | WebSocket fan-out, replay by `seq`, no gaps or repeats | Done | `realtime/hub.ts` |
 | M4 | Over predictions, locking, 10 / 3 / 0 scoring, live leaderboard | Done | `services/predictions.ts` |
-| M5 | Match chat, 5 messages per 10 seconds, moderation before storage, HTTP 422 | Done | `routes/api.ts`, `ai/moderation.ts` |
+| M5 | Match chat, 5 messages per 10 seconds, abuse rejected with HTTP 422, late AI objections deleted | Done | `routes/api.ts`, `ai/moderation.ts` |
 | M6a | AI commentary from ball data only, never blocking the feed | Done, see [limits](#known-limits) | `ai/commentary.ts` |
 | M6b | Ask the Match, grounded, refuses what the data cannot answer | Done | `ai/ask.ts` |
 | M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done | `web/src` |
@@ -56,7 +56,7 @@ To run two instances with Redis: `docker compose up --build`, then open ports 40
 
 ## Environment variables
 
-`.env.example` explains every variable. These matter most:
+`.env.example` explains every variable. The main ones:
 
 | Name | Needed | Purpose |
 |---|---|---|
@@ -87,7 +87,7 @@ The app also uses `GET /api/auth/me`, `GET /api/matches/:id`, `/summaries`, `GET
 
 **WebSocket:** `/ws?matchId=demo&since=<seq>`. Every ball is `{ "type": "ball", "seq": 123, ... }`. Other types are `hello`, `state`, `commentary`, `chat`, `chat_deleted`, `over_end`, `summary` and `presence`; none of them carries a top level `seq`.
 
-**What `since` means.** Any cursor of 1 or more gets every later ball, however old it is (REST pages at 5,000 and sets `hasMore`). `since=0` means "I have nothing yet" and gets the latest 1,000 balls, because the demo adds about 34,000 a day. Leaving `since` out of the WebSocket address means live balls only.
+**What `since` means.** `since=N`, for any N of 1 or more, returns every ball after N, up to 5,000 per REST request. `hasMore` says whether to ask again. `since=0` means "I have nothing yet" and gets the latest 1,000 balls, because the demo adds about 34,000 a day. Leaving `since` out of the WebSocket address means live balls only.
 
 ## Tests
 
@@ -95,7 +95,7 @@ The app also uses `GET /api/auth/me`, `GET /api/matches/:id`, `/summaries`, `GET
 npm test                                     # needs Postgres on localhost:5432 (postgres / postgres)
 TEST_REDIS_URL=redis://localhost:6379 npm test   # also runs the two instance test
 npm run verify:live -- https://your-app      # contract check and 50 clients against a deployed link
-node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with many sockets
+node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with 5,000 sockets for 20 seconds
 node scripts/slow-balls.mjs https://your-app 50 60   # which balls were slow
 ```
 
@@ -114,10 +114,10 @@ Render's own free Postgres is not used because it is deleted 30 days after creat
 
 ## Known limits
 
-- **AI commentary shares a free quota.** Free tiers allow a few hundred requests a day and the demo bowls about 34,000 balls a day. So six balls go into one request, and only while someone is watching. Every ball gets an instant line built from its own data, and the AI line replaces it a few seconds later. Lines from AI are labelled in the feed.
+- **Not every ball gets an AI line.** The app is set to at most 500 requests a day per Gemini model, and the demo bowls about 34,000 balls a day. So up to six balls share one request, and only while someone is watching. Every ball first gets a line built from its own data. If an AI line passes the checks, it replaces that line and is labelled "AI commentary".
 - **The demo teams and players are fictional.** There is no feed from real matches.
-- **A free host can restart at any time.** The match resumes from the database at the next ball. Nothing is lost, but there can be a gap in time.
-- **Free hosting has monthly caps.** The simulator sends about 1.8 GB a month to the database out of Render's 5 GB, and an open match page uses roughly 3 MB an hour. Render's 750 free hours are shared by a whole workspace, and one always-on service needs 744 in a 31 day month, so nothing else free should run beside it.
+- **A free host can restart at any time.** Stored balls are safe and the match resumes from the next one, but no balls are bowled while the server is down.
+- **Free hosting has monthly caps.** The simulator sends about 1.8 GB a month to the database out of Render's 5 GB, and one open match page uses about 3 MB an hour. Render's 750 free hours are shared by a whole workspace, and one always-on service needs 744 in a 31 day month, so nothing else free should run beside it.
 - **Voice questions need Chrome, Edge or Safari.** The button is hidden elsewhere. On iPhone, wicket alerts need the app added to the Home Screen first.
 
 ## AI usage log

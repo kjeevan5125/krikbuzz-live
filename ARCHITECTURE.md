@@ -30,7 +30,7 @@ flowchart LR
   AI -- better line --> PG
 ```
 
-The parts run in one process because one is enough for this load and leaves less to go wrong. They only meet through the database and the event bus, so the simulator or the hub can become its own service without changing the others (`SIMULATOR=off` already runs a serve-only instance).
+All parts run in one process, which handled 10,000 connected fans in the load test below. They communicate only through the database and the event bus, so each can be split out later. Setting `SIMULATOR=off` already gives an instance that serves fans but never bowls.
 
 | Part | Job |
 |---|---|
@@ -52,7 +52,7 @@ One transaction does all of this, or none of it:
 5. Save the new state and `last_seq`.
 6. If the over ended, score its predictions. If the innings ended, store the scorecard.
 
-Only after the commit is the ball broadcast. AI and push start after the broadcast. So a fan never sees a ball that is not stored, and nothing slow can delay one.
+Only after the commit is the ball broadcast. AI and push notifications start after the broadcast. So a fan never sees a ball that is not stored, and a slow AI or push service cannot delay one.
 
 ## Data model
 
@@ -77,7 +77,7 @@ erDiagram
 - **`round`** is the game number. The demo plays game after game under one match id, and `seq` never restarts. Predictions belong to a round, so "innings 1, over 0" can be predicted again in the next game.
 - **`UNIQUE (match_id, round, innings, over_no, user_id)`** stops double predictions, even when ten requests arrive at once.
 - **`matches.state`** holds the full scoring state. It is a cache of what the balls say; a test recounts the balls and compares.
-- **Traffic.** Each ball reads only `last_seq` and a few small columns. The instance that bowled the last ball already has the full state in memory, and uses it only if its `seq` matches the locked row. The finished first innings has its own column, written once. This cut database traffic from about 16 GB to 2.2 GB a month, measured through a counting proxy.
+- **Traffic.** Each ball reads only `live`, `last_seq` and the time of the last ball. The instance that bowled the last ball already has the full state in memory, and uses it only if its `seq` matches the locked row. The finished first innings has its own column, written once. This cut database traffic from about 16 GB to 2.2 GB a month, measured through a counting proxy.
 - **Size.** A ball takes about 160 bytes with its index, measured on 144,000 rows. Players are stored as small numbers, and fallback commentary is worked out when read. That is about 200 MB from 26 December to 31 January, so every ball is kept.
 
 ## Reconnection: how a fan gets missed balls
@@ -104,7 +104,7 @@ sequenceDiagram
   H->>F: 128, 129, ... as they are bowled
 ```
 
-The risky moment is the change from replay to live. A ball bowled during replay is not pushed to that socket. The loop simply finds that the cursor is behind the newest ball and keeps going. Checking "am I caught up?" and switching to live happen in one JavaScript tick, so no ball can land between them. There is no buffer to merge and nothing to de-duplicate.
+A ball could be lost or repeated when a socket changes from replay to live. A ball bowled during replay is not pushed to that socket. The replay loop sees that the cursor is behind the newest ball and sends it too. Checking "am I caught up?" and switching to live happen in one JavaScript tick, so no ball can land between them. There is no buffer to merge and nothing to de-duplicate.
 
 If a network blocks WebSockets, the client switches after two failed tries to `GET /balls?since=<seq>` every 2.5 seconds with the same cursor, and keeps trying the socket in the background.
 
@@ -140,16 +140,16 @@ A prompt asks the model to behave. Code checks that it did.
 | Moderation | The message, as data | Must return a clear yes or no | Local rules decide alone |
 
 - **Unknown questions** get one fixed sentence: "I don't have enough information in this match's data to answer that." Both the model path and the rule path use it.
-- **Who will win** comes from a small formula on runs, balls and wickets left. It is given to the model as a fact and always described as an estimate.
+- **Who will win** comes from a fixed formula on runs needed, balls left and wickets left (`winEstimate` in `ai/facts.ts`). It is given to the model as a fact and always described as an estimate.
 - **Prompt injection.** Questions and chat are passed as quoted data. A model that is talked into something still has to pass the checks.
 - **Slow moderation.** Rules run first and always. The sender then waits up to 3 seconds for the AI on a first message, and 1 second on quick follow-ups, so that a slow AI cannot stretch five messages past the 10 second limit. If the AI is slower than that, the message goes out on the rules' word, and a late "no" deletes it for everyone.
-- **What this does not catch:** a sentence that uses a right number for the wrong thing within a cited fact. Citing narrow facts makes that rare, not impossible.
+- **What this does not catch:** a sentence that uses a right number for the wrong thing within a cited fact. For example, it could swap two bowlers' figures if it cited both.
 
-**Never blocking.** Commentary is a background worker. One request covers up to 6 balls, because the free tiers allow a few hundred requests a day. Each provider and model has a daily budget and a cooldown after errors. Commentary may use 75% of a budget; the rest is kept for people asking and chatting.
+**Never blocking.** Commentary is a background worker. One request covers up to 6 balls, because free AI plans limit requests per day. Each model has a daily budget (500 for Gemini, 100 for Groq by default) and is skipped for a time after an error, up to 1 hour if the provider asks for it. Commentary may use 75% of a budget; the rest is kept for people asking and chatting.
 
 ## What happens with 100,000 fans
 
-Measured with `scripts/load.mjs`, client and server sharing one 2 core machine:
+The live link was checked with 50 fans on 26 December: 99% of balls arrived within 75 ms. Larger numbers were measured with `scripts/load.mjs`, with client and server sharing one 2 core machine:
 
 | Fans on one process | Median delay | p99 delay | Data out |
 |---|---|---|---|
@@ -159,16 +159,16 @@ Measured with `scripts/load.mjs`, client and server sharing one 2 core machine:
 
 Delay grows in line with fans, because one thread writes to every socket in turn.
 
-**What breaks first: the send loop of a single process.** At 100,000 fans on one process, the last fan would get a ball about 1.7 seconds after the first, which breaks the one second rule. This is a projection from the table, not a measurement. On the free host used for the live link, with a fraction of a CPU, it would happen far sooner.
+**What breaks first: the send loop of a single process.** At 100,000 fans on one process, the last fan would get a ball about 1.7 seconds after the first, which breaks the one second rule. This is a projection from the table, not a measurement. The live link has less CPU than the test machine, so its limit is lower. It has not been tested above 50 fans.
 
 **Then, in order:**
 
-1. **Bandwidth.** About 2.3 KB per fan per ball is roughly 95 MB/s at 100,000. Sending only what changed instead of the innings card would cut most of it.
-2. **Reconnect storms.** If an instance dies, its fans return together. Recent balls come from memory and clients add jitter, so Postgres is barely touched (scoreboards are read from memory too), but TLS handshakes are heavy.
-3. **Chat.** One message goes to everyone, so 50 messages a second is 5 million sends a second. Chat would need rooms of a few thousand fans, or batching.
+1. **Bandwidth.** About 2.3 KB per fan per ball is roughly 95 MB/s at 100,000. Most of that is the innings card (about 80% in a 25 second sample), which could be replaced by only the fields that changed.
+2. **Reconnect storms.** If an instance dies, its fans return together. Recent balls come from memory and clients add jitter, and scoreboards too, so reconnecting needs no database query for the last 1,000 balls. The load falls on the CPU, which has to set up every encrypted connection again.
+3. **Chat.** One message goes to everyone, so 50 messages a second is 5 million sends a second. Chat would need separate rooms, or several messages sent in one batch.
 4. **AI quota.** Moderation and questions grow with fans. Commentary does not, since it is written once per ball.
 
-**Postgres is not on that list.** It writes one ball every 2.5 seconds however many fans there are. Predictions are the exception: a rush before each over means 100,000 inserts in a few seconds, and that would need a queue.
+**Postgres is not on that list.** It writes one ball every 2.5 seconds however many fans there are. Predictions are the exception: if every fan predicts between two overs, that is up to 100,000 inserts in one over (about 15 seconds). That would need a queue.
 
 **The plan:** about 20 hub instances of 5,000 fans each behind a load balancer, joined by Redis Pub/Sub, with one simulator. The code already supports this: a test runs 50 fans across two instances. Pub/Sub can lose messages, so each hub watches for a jump in `seq` and fills it from Postgres, and asks Postgres itself if a live match goes quiet for 3.5 seconds.
 
@@ -180,8 +180,8 @@ Delay grows in line with fans, because one thread writes to every socket in turn
 | Postgres | MongoDB | Locks, unique constraints and one transaction give the correctness this needs | State is stored as JSONB, which SQL cannot check deeply |
 | One process | Separate services | One free service, one address, no cross-origin setup | API load and socket load share a CPU |
 | Site served by the server | Vercel | Same address for `/api` and `/ws`, as the tests expect | No CDN in front of static files |
-| `since=0` gives the latest 1,000 | The full history | The history grows by 34,000 balls a day | A client wanting ball 1 must ask with `since=1` |
-| Leaderboard computed on read | Stored totals | Always right | Needs a summary table with many more users |
+| `since=0` gives the latest 1,000 | The full history | The history grows by 34,000 balls a day | Older balls need an explicit cursor. `since=1` returns everything from ball 2 |
+| Leaderboard computed on read | Stored totals | Never out of step with the predictions | Slows down as predictions grow, and would then need a stored total |
 | Token in local storage | Secure cookie | The contract asks for Bearer tokens | A script injection could read it, so the page has a strict content security policy |
 | Rules plus AI moderation | AI only | Works when the AI is down | Rules can be too strict or miss new slang |
 
