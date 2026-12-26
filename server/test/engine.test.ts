@@ -2,18 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { applyDelivery, bucketFor, formatOvers, newGame, nextOver, overStatus, runRate, scorePrediction, type Teams } from '../src/cricket/engine.js';
 import { generateDelivery } from '../src/cricket/generate.js';
 import { buildTeam } from '../src/cricket/squads.js';
+import { seeded } from './engine-rng.js';
 import type { Delivery, MatchState } from '../src/cricket/types.js';
 
 const teams: Teams = [buildTeam('DEC', 0), buildTeam('KNK', 1)];
-/** Small seeded generator so failures can be reproduced. */
-export function seeded(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 const rng = seeded(1);
 const d = (over: Partial<Delivery> = {}): Delivery => ({ batterRuns: 0, extras: 0, extraType: null, wicket: null, length: 'full', shot: 'drive', zone: 'cover', ...over });
 const play = (state: MatchState, balls: Delivery[], overs = 20) => {
