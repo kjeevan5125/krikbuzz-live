@@ -39,6 +39,8 @@ if (process.env.ADMIN_EMAIL) {
   check('simulate as an admin works', (await call('POST', '/api/matches/demo/simulate', {}, admin.body?.token)).status === 200);
 }
 
+// A brand new deployment has almost no balls yet. Give it a few before checking replay.
+for (let i = 0; i < 20 && (await call('GET', '/api/matches/demo')).body.match.seq < 12; i++) await wait(2000);
 const matches = await call('GET', '/api/matches');
 const demo = matches.body.matches.find((m) => m.id === 'demo');
 check('demo match is live', demo?.status === 'live', `ball ${demo?.seq}`);

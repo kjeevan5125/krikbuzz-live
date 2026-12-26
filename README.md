@@ -2,7 +2,7 @@
 
 A real-time cricket match centre. Follow every ball, predict the next over, chat with other fans, and ask questions that are answered only from the stored scorecard.
 
-**Live:** LIVE_URL_HERE
+**Live:** _add the Render address here after deploying_
 
 A demo match (id `demo`) is always being played. The server bowls a ball every 2.5 seconds, forever, whether or not anyone is watching.
 
@@ -102,7 +102,7 @@ node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with many s
 
 ## Deployment
 
-The live link runs on Render from `render.yaml`, with Postgres on Supabase.
+The live link is set up to run on Render from `render.yaml`, with Postgres on Supabase.
 
 1. Create a Supabase project in Singapore. Copy the **Session pooler** connection string.
 2. In Render, choose New, then Blueprint, and pick this repository. Fill in the variables it asks for.
