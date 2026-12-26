@@ -214,25 +214,30 @@ export class Hub {
   }
 
   private deliver(room: Room, ball: BallMessage, state: MatchView) {
-    const frame = JSON.stringify(ball);
+    const text = JSON.stringify(ball);
+    // Encoded once here, not once per fan inside the send loop.
+    const frame = Buffer.from(text);
     // A finished first innings never changes, so it is only sent when the innings changes. This halves the bytes per ball.
     const sameInnings = room.state.round === state.round && room.state.innings === state.innings;
-    const stateFrame = JSON.stringify({ type: 'state', state: sameInnings ? { ...state, first: undefined } : state });
+    const stateFrame = Buffer.from(JSON.stringify({ type: 'state', state: sameInnings ? { ...state, first: undefined } : state }));
     room.lastSeq = ball.seq;
     room.state = state;
     room.lastBallAt = Date.now();
     room.balls.push(ball);
-    room.frames.push(frame);
+    room.frames.push(text);
     if (room.frames.length > CACHE_SIZE) {
       room.frames.shift();
       room.balls.shift();
     }
+    // Every fan gets the ball before anyone gets the larger scorecard update.
+    const received: Client[] = [];
     for (const c of room.clients) {
       if (!c.live || ball.seq !== c.cursor + 1) continue;
       this.write(c, frame);
       c.cursor = ball.seq;
-      this.write(c, stateFrame);
+      received.push(c);
     }
+    for (const c of received) this.write(c, stateFrame);
     if (room.clients.size) this.lastWatched.set(room.matchId, Date.now());
     this.stats.ballsBroadcast++;
   }
@@ -248,14 +253,14 @@ export class Hub {
     for (const c of room.clients) this.write(c, frame);
   }
 
-  private write(c: Client, frame: string) {
+  private write(c: Client, frame: string | Buffer) {
     if (c.ws.readyState !== WebSocket.OPEN) return;
     if (c.live && c.ws.bufferedAmount > MAX_BUFFERED) {
       this.stats.slowClientsDropped++;
       c.ws.terminate();
       return;
     }
-    c.ws.send(frame);
+    c.ws.send(frame, { binary: false });
   }
 
   private refuse(ws: WebSocket, closeCode: number, code: string, message: string) {

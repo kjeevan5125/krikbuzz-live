@@ -34,9 +34,11 @@ check('login returns token and user', !!login.body?.token && login.body.user.rol
 const token = login.body.token;
 check('simulate without a token is 401', (await call('POST', '/api/matches/demo/simulate', {})).status === 401);
 check('simulate as a fan is 403', (await call('POST', '/api/matches/demo/simulate', {}, token)).status === 403);
+let adminToken;
 if (process.env.ADMIN_EMAIL) {
   const admin = await call('POST', '/api/auth/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
-  check('simulate as an admin works', (await call('POST', '/api/matches/demo/simulate', {}, admin.body?.token)).status === 200);
+  adminToken = admin.body?.token;
+  check('simulate as an admin works', (await call('POST', '/api/matches/demo/simulate', {}, adminToken)).status === 200);
 }
 
 // A brand new deployment has almost no balls yet. Give it a few before checking replay.
@@ -95,6 +97,12 @@ const spread = Math.max(...common.map((s) => { const t = fans.map((f) => f.at.ge
 check('all clients got each ball within 1 second of each other', spread < 1000, `widest ${spread} ms`);
 const delays = common.flatMap((s) => fans.map((f) => f.at.get(s) - f.sent.get(s))).sort((a, b) => a - b);
 check('delivery within 1 second of the server timestamp', delays[Math.floor(delays.length * 0.99)] < 1000, `median ${delays[delays.length >> 1]} ms, p99 ${delays[Math.floor(delays.length * 0.99)]} ms, includes clock difference`);
+const slow = common.map((s) => ({ s, ms: Math.max(...fans.map((f) => f.at.get(s) - f.sent.get(s))) })).filter((b) => b.ms > 300);
+if (slow.length) console.log(`      slow balls: ${slow.map((b) => `${b.s} took ${b.ms} ms`).join(', ')}`);
+if (adminToken) {
+  const t = (await call('GET', '/api/admin/overview', undefined, adminToken)).body?.timings;
+  if (t) console.log(`      server's own timing, save and send: median ${t.storeAndSend.median} ms, p99 ${t.storeAndSend.p99} ms, worst ${t.storeAndSend.worst} ms since it started`);
+}
 const times = common.map((s) => fans[0].sent.get(s));
 check('a ball at least every 3 seconds', Math.max(...times.slice(1).map((t, i) => t - times[i])) <= 3000, `longest gap ${Math.max(...times.slice(1).map((t, i) => t - times[i]))} ms`);
 check('reconnected clients replayed what they missed, then went live', back.every((b, i) => gapless(b.seqs, cursors[i]) && b.seqs.length > 5), `${back[0].seqs.length} balls after the drop`);

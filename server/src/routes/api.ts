@@ -167,6 +167,7 @@ export function apiRoutes(s: Services) {
     res.json({
       totals: rows[0], instance: s.bus.instance, redis: s.bus.redis?.status ?? 'not configured', uptimeSeconds: Math.round(process.uptime()),
       memoryMb: Math.round(process.memoryUsage().rss / 1048576), simulator: s.simulator.status, hub: s.hub.stats,
+      timings: { store: matches.timings.store.view(), storeAndSend: matches.timings.storeAndSend.view(), eventLoopWorstMs: Math.round(s.loopDelay.max / 1e6) },
       commentary: s.commentary.stats, moderation: s.moderator.stats, ai: s.llm.status(),
       matches: await Promise.all(s.matchIds.map((m) => hub.view(m))),
     });

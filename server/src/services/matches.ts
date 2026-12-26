@@ -35,7 +35,25 @@ export interface BowledBall extends ApplyResult {
   row: BallRow;
 }
 
+/** Recent durations, kept small, for the admin page. */
+export class Timings {
+  private recent: number[] = [];
+  worst = 0;
+  add(ms: number) {
+    this.recent.push(ms);
+    if (this.recent.length > 1000) this.recent.shift();
+    this.worst = Math.max(this.worst, ms);
+  }
+  view() {
+    const s = [...this.recent].sort((a, b) => a - b);
+    const at = (p: number) => Math.round(s[Math.floor((s.length - 1) * p)] ?? 0);
+    return { median: at(0.5), p99: at(0.99), worst: Math.round(this.worst) };
+  }
+}
+
 export class Matches {
+  /** How long each ball took to be stored, and to be stored and written to every local socket. */
+  timings = { store: new Timings(), storeAndSend: new Timings() };
   private listeners: ((b: BowledBall) => void)[] = [];
   /** Squads never change, so they are read once. */
   private teams = new Map<string, Teams>();
@@ -96,6 +114,7 @@ export class Matches {
    * cannot write. Returns null when another worker owns the match.
    */
   async bowl(id: string, holder?: string, minGapMs = 0): Promise<BowledBall | null> {
+    const started = performance.now();
     const bowled = await transaction(this.db, async (tx) => {
       // Only small columns are read on every ball. The full record is about 5 KB, and at 34,000
       // balls a day re-reading and re-sending it would use up a free host's monthly traffic.
@@ -119,7 +138,9 @@ export class Matches {
     });
     if (!bowled) return null;
     this.written.set(id, bowled.match); // After commit, so a rolled back ball is never remembered.
+    this.timings.store.add(performance.now() - started);
     this.bus.publish({ kind: 'ball', matchId: id, ball: ballMessage(id, bowled.match.teams, bowled.row), state: matchView(bowled.match) });
+    this.timings.storeAndSend.add(performance.now() - started);
     for (const listener of this.listeners) listener(bowled);
     return bowled;
   }

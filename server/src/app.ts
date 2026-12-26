@@ -1,5 +1,6 @@
 /** Builds one complete server instance. Tests start several of these side by side. */
 import { createServer } from 'node:http';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,8 +34,10 @@ export async function buildServer(config: Config, options: { fetcher?: typeof fe
   const auth = new Auth(db, config.jwtSecret);
   const push = new Push(db, matches, config.publicUrl?.startsWith('https://') ? config.publicUrl : 'https://krikbuzz.example');
   const matchIds = (await matches.list()).map((m) => m.id);
+  const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+  loopDelay.enable();
   const services = {
-    matchIds, db, bus, matches, hub, llm, auth, push,
+    matchIds, db, loopDelay, bus, matches, hub, llm, auth, push,
     predictions: new Predictions(db),
     limiter: new RateLimiter(bus.redis),
     moderator: new Moderator(llm),
@@ -93,6 +96,7 @@ export async function buildServer(config: Config, options: { fetcher?: typeof fe
     async close() {
       await services.simulator.stop();
       services.commentary.close();
+      loopDelay.disable();
       hub.close();
       bus.close();
       server.closeAllConnections();

@@ -10,9 +10,12 @@ export function createPool(url: string, ssl: boolean): Db {
   const pool = new pg.Pool({
     connectionString: url.replace(/([?&])sslmode=[^&]*&?/, '$1').replace(/[?&]$/, ''),
     ssl: ssl ? { rejectUnauthorized: false } : undefined,
-    max: 10,
+    max: 6,
     connectionTimeoutMillis: 8000,
-    idleTimeoutMillis: 30000,
+    // Connections stay open. Making a new one to a managed database takes several encrypted
+    // round trips, and that must never happen in the middle of a ball.
+    idleTimeoutMillis: 0,
+    keepAlive: true,
     statement_timeout: 10000,
   });
   // An idle connection dropping must not crash the process; the pool replaces it.

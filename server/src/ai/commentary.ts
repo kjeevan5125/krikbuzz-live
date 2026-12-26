@@ -69,8 +69,9 @@ export class CommentaryWorker {
   stats = { accepted: 0, rejected: 0, skipped: 0 };
 
   constructor(private llm: Llm, private matches: Matches, private hub: Hub) {
-    if (llm.enabled) matches.onBowled((b) => this.add(b));
-    this.timer = setInterval(() => void this.run(), 1000);
+    // Starting right after a ball leaves the longest quiet gap before the next one.
+    if (llm.enabled) matches.onBowled((b) => { this.add(b); setTimeout(() => void this.run(), 100); });
+    this.timer = setInterval(() => void this.run(), 5000);
   }
 
   private add(b: BowledBall) {

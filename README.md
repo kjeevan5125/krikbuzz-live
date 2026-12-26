@@ -96,6 +96,7 @@ npm test                                     # needs Postgres on localhost:5432 
 TEST_REDIS_URL=redis://localhost:6379 npm test   # also runs the two instance test
 npm run verify:live -- https://your-app      # contract check and 50 clients against a deployed link
 node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with many sockets
+node scripts/slow-balls.mjs https://your-app 50 60   # which balls were slow
 ```
 
 76 tests cover scoring rules (including 300 simulated games recounted independently), the API contract, prediction races, replay with 15 fans dropping at random while 300 balls are bowled, a lost Pub/Sub message, simulator failover, and AI answers that are wrong, slow or missing.

@@ -10,6 +10,7 @@ interface Overview {
   instance: string; redis: string; uptimeSeconds: number; memoryMb: number;
   simulator: { ballsBowled: number; lastBallAt: string | null; lastError: string | null };
   hub: { ballsBroadcast: number; replayed: number; slowClientsDropped: number; gapsFilled: number };
+  timings: Record<'store' | 'storeAndSend', { median: number; p99: number; worst: number }> & { eventLoopWorstMs: number };
   commentary: { accepted: number; rejected: number; skipped: number };
   moderation: { checked: number; blocked: number; byAi: number; byRules: number };
   ai: { lane: string; usedToday: number; dailyLimit: number; coolingDown: boolean; ok: number; failed: number }[];
@@ -68,6 +69,11 @@ export function Admin() {
           <Figures title="Simulator and live feed" items={[['Balls bowled here', data.simulator.ballsBowled], ['Lease holder', data.totals.leases?.find((l) => l.matchId === 'demo')?.holder ?? 'none'], ['This instance', data.instance], ['Redis', data.redis], ['Balls replayed', data.hub.replayed], ['Gaps repaired', data.hub.gapsFilled], ['Slow fans dropped', data.hub.slowClientsDropped], ['Last error', data.simulator.lastError ?? 'none']]} />
           <Figures title="AI since restart" items={[['Commentary accepted', data.commentary.accepted], ['Rejected by fact check', data.commentary.rejected], ['Left on template', data.commentary.skipped], ['Chat checked by AI', data.moderation.byAi], ['Chat checked by rules', data.moderation.byRules], ['Chat blocked', data.moderation.blocked]]} />
         </div>
+        <section className="mt-4 overflow-x-auto rounded-lg bg-white p-4"><h2 className="font-board text-2xl font-extrabold">Ball timing</h2>
+          <table className="mt-2 w-full text-left"><thead className="text-sm text-muted"><tr>{['Milliseconds', 'Median', '99 in 100', 'Worst'].map((h) => <th key={h} scope="col" className="py-1.5 pr-4 font-medium">{h}</th>)}</tr></thead>
+            <tbody>{([['Save the ball', data.timings.store], ['Save it and send it to every fan', data.timings.storeAndSend]] as const).map(([name, t]) => <tr key={name} className="nums border-t border-field"><th scope="row" className="py-2 pr-4 font-normal">{name}</th><td className="pr-4">{t.median}</td><td className="pr-4">{t.p99}</td><td>{t.worst}</td></tr>)}</tbody></table>
+          <p className="nums mt-2 text-sm text-muted">Median and 99 in 100 cover the last 1,000 balls. Longest pause of the server itself since it started: {data.timings.eventLoopWorstMs} ms.</p>
+        </section>
         <section className="mt-4 overflow-x-auto rounded-lg bg-white p-4"><h2 className="font-board text-2xl font-extrabold">AI providers</h2>
           {data.ai.length === 0 ? <p className="mt-1 text-muted">No AI key is set, so templates and rules are answering. Add GEMINI_API_KEY or GROQ_API_KEY to the server.</p> :
             <table className="mt-2 w-full text-left"><thead className="text-sm text-muted"><tr>{['Model', 'Used today', 'Worked', 'Failed', 'State'].map((h) => <th key={h} scope="col" className="py-1.5 pr-4 font-medium">{h}</th>)}</tr></thead>
