@@ -2,7 +2,7 @@
 
 A real-time cricket match centre. Follow every ball, predict the next over, chat with other fans, and ask questions that are answered only from the stored scorecard.
 
-**Live:** https://krikbuzz-live-jhuc.onrender.com
+**Live:** https://krikbuzz-live-z52z.onrender.com
 
 A demo match (id `demo`) is always being played. The server bowls a ball every 2.5 seconds, forever, whether or not anyone is watching.
 

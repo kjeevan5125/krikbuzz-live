@@ -11,4 +11,4 @@ jobs:
     timeout-minutes: 4
     steps:
       - run: curl --fail --silent --show-error --max-time 90 --retry 2 --retry-all-errors "$LIVE_URL/api/health"
-        env: { LIVE_URL: "${{ vars.LIVE_URL || 'https://krikbuzz-live-jhuc.onrender.com' }}" }
+        env: { LIVE_URL: "${{ vars.LIVE_URL || 'https://krikbuzz-live-z52z.onrender.com' }}" }
