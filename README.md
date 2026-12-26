@@ -99,7 +99,7 @@ node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with many s
 node scripts/slow-balls.mjs https://your-app 50 60   # which balls were slow
 ```
 
-76 tests cover scoring rules (including 300 simulated games recounted independently), the API contract, prediction races, replay with 15 fans dropping at random while 300 balls are bowled, a lost Pub/Sub message, simulator failover, and AI answers that are wrong, slow or missing.
+77 tests cover scoring rules (including 300 simulated games recounted independently), the API contract, prediction races, replay with 15 fans dropping at random while 300 balls are bowled, a lost Pub/Sub message, simulator failover, and AI answers that are wrong, slow or missing.
 
 ## Deployment
 

@@ -2,6 +2,9 @@
  * Two layers. Rules catch plain abuse instantly and keep working when no AI is reachable.
  * The AI then judges what rules cannot: insults without swear words, threats, other languages.
  * If the AI is unavailable the rules decide alone.
+ *
+ * The sender only waits a short time for the AI. If it is slower than that, the message goes out
+ * on the rules' word and the AI finishes in the background: a late "no" removes the message.
  */
 import type { Llm } from './llm.js';
 
@@ -34,36 +37,42 @@ Return JSON only: {"allowed":true|false,"category":"ok|insult|hate|threat|sexual
 
 export class Moderator {
   private recent = new Map<string, Verdict>();
-  stats = { checked: 0, blocked: 0, byAi: 0, byRules: 0 };
+  stats = { checked: 0, blocked: 0, byAi: 0, byRules: 0, removedLate: 0 };
   constructor(private llm: Llm) {}
 
-  async check(text: string): Promise<Verdict> {
-    const verdict = await this.decide(text);
+  /** `onLate` runs if the AI objects after the wait is over. */
+  async check(text: string, waitMs = 3000, onLate: (v: Verdict) => void = () => {}): Promise<Verdict> {
+    const verdict = await this.decide(text, waitMs, (late) => { this.stats.removedLate++; onLate(late); });
     this.stats.checked++;
     this.stats[verdict.source === 'ai' ? 'byAi' : 'byRules']++;
     if (!verdict.allowed) this.stats.blocked++;
     return verdict;
   }
 
-  private async decide(text: string): Promise<Verdict> {
+  private async decide(text: string, waitMs: number, onLate: (v: Verdict) => void): Promise<Verdict> {
     const rules = moderateByRules(text);
     if (!rules.allowed || !this.llm.canServe('moderation')) return rules;
     const key = text.trim().toLowerCase();
     const cached = this.recent.get(key);
     if (cached) return cached;
-    try {
-      const verdict = await this.llm.json(
-        { purpose: 'moderation', system: SYSTEM, user: JSON.stringify({ message: text }), maxTokens: 300, timeoutMs: 3000 },
+    const asking = this.llm.json(
+        { purpose: 'moderation', system: SYSTEM, user: JSON.stringify({ message: text }), maxTokens: 300, timeoutMs: 6000 },
         (raw): Verdict => {
           const r = raw as { allowed?: unknown; category?: unknown };
           if (typeof r.allowed !== 'boolean') throw new Error('no verdict');
           return { allowed: r.allowed, category: r.allowed ? 'ok' : String(r.category ?? 'abuse').slice(0, 20), source: 'ai' };
         });
+    const remember = asking.then((verdict) => {
       this.recent.set(key, verdict);
       if (this.recent.size > 500) this.recent.delete(this.recent.keys().next().value!);
       return verdict;
-    } catch {
-      return rules;
-    }
+    }).catch(() => rules);
+    let timer: NodeJS.Timeout;
+    const tooSlow = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+    const inTime = await Promise.race([remember, tooSlow]);
+    clearTimeout(timer!);
+    if (inTime) return inTime;
+    void remember.then((late) => { if (!late.allowed) onLate(late); });
+    return rules;
   }
 }

@@ -18,6 +18,8 @@ interface Lane {
   used: number;
   day: string;
   coolUntil: number;
+  /** Set when a model refuses the "minimal" setting, so it is not sent again. */
+  noMinimal?: boolean;
 }
 
 const URLS: Record<string, string> = {
@@ -92,6 +94,8 @@ export class Llm {
 
   private async call(lane: Lane, req: LlmRequest, timeoutMs: number): Promise<unknown> {
     lane.used++;
+    // Moderation is a quick yes or no with someone waiting, so it asks for the least thinking.
+    const minimal = lane.provider === 'gemini' && req.purpose === 'moderation' && !lane.noMinimal;
     const res = await this.fetcher(lane.url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${lane.key}` },
@@ -101,12 +105,16 @@ export class Llm {
         temperature: req.purpose === 'commentary' ? 0.8 : 0,
         max_tokens: req.maxTokens,
         response_format: { type: 'json_object' },
-        ...(lane.model.includes('gpt-oss') || lane.provider === 'gemini' ? { reasoning_effort: 'low' } : {}),
+        ...(lane.model.includes('gpt-oss') || lane.provider === 'gemini' ? { reasoning_effort: minimal ? 'minimal' : 'low' } : {}),
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
       }),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      if (res.status === 400 && minimal) {
+        lane.noMinimal = true;
+        throw new Error(`HTTP 400 ${body.slice(0, 120)}`);
+      }
       const retryAfter = Number(res.headers.get('retry-after'));
       const seconds = res.status === 429 ? (retryAfter > 0 ? Math.min(retryAfter, 3600) : 60) : res.status === 401 || res.status === 403 || res.status === 404 ? 600 : 15;
       lane.coolUntil = Date.now() + seconds * 1000;

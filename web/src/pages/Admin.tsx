@@ -12,7 +12,7 @@ interface Overview {
   hub: { ballsBroadcast: number; replayed: number; slowClientsDropped: number; gapsFilled: number };
   timings: Record<'store' | 'storeAndSend', { median: number; p99: number; worst: number }> & { eventLoopWorstMs: number };
   commentary: { accepted: number; rejected: number; skipped: number };
-  moderation: { checked: number; blocked: number; byAi: number; byRules: number };
+  moderation: { checked: number; blocked: number; byAi: number; byRules: number; removedLate: number };
   ai: { lane: string; usedToday: number; dailyLimit: number; coolingDown: boolean; ok: number; failed: number }[];
   matches: Match[];
 }
@@ -67,7 +67,7 @@ export function Admin() {
         <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           <Figures title="Totals" items={[['Accounts', data.totals.users], ['Balls stored', data.totals.balls.toLocaleString()], ['Ball storage', `${(data.totals.ballBytes / 1048576).toFixed(1)} MB`], ['Predictions', data.totals.predictions], ['Chat messages', data.totals.chatMessages]]} />
           <Figures title="Simulator and live feed" items={[['Balls bowled here', data.simulator.ballsBowled], ['Lease holder', data.totals.leases?.find((l) => l.matchId === 'demo')?.holder ?? 'none'], ['This instance', data.instance], ['Redis', data.redis], ['Balls replayed', data.hub.replayed], ['Gaps repaired', data.hub.gapsFilled], ['Slow fans dropped', data.hub.slowClientsDropped], ['Last error', data.simulator.lastError ?? 'none']]} />
-          <Figures title="AI since restart" items={[['Commentary accepted', data.commentary.accepted], ['Rejected by fact check', data.commentary.rejected], ['Left on template', data.commentary.skipped], ['Chat checked by AI', data.moderation.byAi], ['Chat checked by rules', data.moderation.byRules], ['Chat blocked', data.moderation.blocked]]} />
+          <Figures title="AI since restart" items={[['Commentary accepted', data.commentary.accepted], ['Rejected by fact check', data.commentary.rejected], ['Left on template', data.commentary.skipped], ['Chat checked by AI', data.moderation.byAi], ['Chat checked by rules', data.moderation.byRules], ['Chat blocked', data.moderation.blocked], ['Removed after sending', data.moderation.removedLate]]} />
         </div>
         <section className="mt-4 overflow-x-auto rounded-lg bg-white p-4"><h2 className="font-board text-2xl font-extrabold">Ball timing</h2>
           <table className="mt-2 w-full text-left"><thead className="text-sm text-muted"><tr>{['Milliseconds', 'Median', '99 in 100', 'Worst'].map((h) => <th key={h} scope="col" className="py-1.5 pr-4 font-medium">{h}</th>)}</tr></thead>

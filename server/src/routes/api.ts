@@ -105,12 +105,28 @@ export function apiRoutes(s: Services) {
   api.post('/matches/:id/chat', auth.required, async (req, res) => {
     const { text } = parse(schemas.chat, req.body);
     await matches.teamsOf(id(req));
-    await limiter.take(`chat:${req.user!.id}`, 5, 10_000, 'You can send 5 messages every 10 seconds.');
-    const verdict = await s.moderator.check(text);
+    const sent = await limiter.take(`chat:${req.user!.id}`, 5, 10_000, 'You can send 5 messages every 10 seconds.');
+    const remove = async (messageId: number) => {
+      await s.db.query('DELETE FROM chat_messages WHERE id = $1', [messageId]);
+      s.bus.publish({ kind: 'fanout', matchId: id(req), message: { type: 'chat_deleted', id: messageId } });
+    };
+    let stored: number | null = null;
+    let rejectedLate = false;
+    // The first message can wait for a slow AI. Quick follow-ups wait less, so that five of them
+    // never take 10 seconds, which would let a sixth past the limit.
+    const verdict = await s.moderator.check(text, sent === 1 ? 3000 : 1000, () => {
+      rejectedLate = true;
+      if (stored !== null) void remove(stored).catch((e) => console.error('[chat] late removal failed:', e.message));
+    });
     if (!verdict.allowed)
       throw new ApiError(422, 'MESSAGE_REJECTED', verdict.category === 'link' ? 'Links are not allowed in chat.' : 'That message breaks the chat rules, so it was not sent. Keep it about the cricket.');
     const { rows } = await s.db.query(
       `INSERT INTO chat_messages (match_id, user_id, body) VALUES ($1,$2,$3) RETURNING id, created_at`, [id(req), req.user!.id, text]);
+    stored = rows[0].id as number;
+    if (rejectedLate) {
+      await remove(stored);
+      throw new ApiError(422, 'MESSAGE_REJECTED', 'That message breaks the chat rules, so it was not sent. Keep it about the cricket.');
+    }
     const message = { id: rows[0].id, matchId: id(req), user: { id: req.user!.id, name: req.user!.name, role: req.user!.role }, text, createdAt: rows[0].created_at };
     s.bus.publish({ kind: 'fanout', matchId: id(req), message: { type: 'chat', message } });
     res.status(201).json({ message });

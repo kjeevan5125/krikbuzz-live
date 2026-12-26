@@ -140,6 +140,7 @@ A prompt asks the model to behave. Code checks that it did.
 - **Unknown questions** get one fixed sentence: "I don't have enough information in this match's data to answer that." Both the model path and the rule path use it.
 - **Who will win** comes from a small formula on runs, balls and wickets left. It is given to the model as a fact and always described as an estimate.
 - **Prompt injection.** Questions and chat are passed as quoted data. A model that is talked into something still has to pass the checks.
+- **Slow moderation.** Rules run first and always. The sender then waits up to 3 seconds for the AI on a first message, and 1 second on quick follow-ups, so that a slow AI cannot stretch five messages past the 10 second limit. If the AI is slower than that, the message goes out on the rules' word, and a late "no" deletes it for everyone.
 - **What this does not catch:** a sentence that uses a right number for the wrong thing within a cited fact. Citing narrow facts makes that rare, not impossible.
 
 **Never blocking.** Commentary is a background worker. One request covers up to 6 balls, because the free tiers allow a few hundred requests a day. Each provider and model has a daily budget and a cooldown after errors. Commentary may use 75% of a budget; the rest is kept for people asking and chatting.

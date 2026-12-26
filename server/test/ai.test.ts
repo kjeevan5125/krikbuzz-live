@@ -125,6 +125,29 @@ describe('with a server', () => {
     respond = () => new Response('down', { status: 503 });
     expect((await s.call('POST', '/api/matches/demo/chat', { text: 'great over' }, t)).status).toBe(201);
   });
+  it('a slow AI cannot stretch the chat limit, and its late objection removes the message', async () => {
+    const t = await s.fan();
+    const fan = s.ws('matchId=demo');
+    await until(() => fan.of('hello').length === 1);
+    respond = async (body) => {
+      await new Promise((r) => setTimeout(r, 3400));
+      const { message } = JSON.parse(body.messages[1].content);
+      return reply({ allowed: !message.includes('ashamed'), category: message.includes('ashamed') ? 'insult' : 'ok' });
+    };
+    const codes = [];
+    for (let i = 0; i < 6; i++) {
+      coolOff();
+      codes.push((await s.call('POST', '/api/matches/demo/chat', { text: i === 4 ? 'your family should be ashamed' : `slow check ${i}` }, t)).status);
+    }
+    expect(codes).toEqual([201, 201, 201, 201, 201, 429]);
+    const bad = fan.of('chat').find((m) => m.message.text.includes('ashamed'))!.message.id;
+    await until(() => fan.of('chat_deleted').length === 1);
+    expect(fan.of('chat_deleted')[0].id).toBe(bad);
+    const { messages } = (await s.call('GET', '/api/matches/demo/chat')).body;
+    expect(messages.some((m: any) => m.id === bad)).toBe(false);
+    fan.close();
+    respond = () => new Response('down', { status: 500 });
+  }, 25_000);
   it('keeps the match going when the AI hangs or returns rubbish', async () => {
     coolOff();
     respond = () => new Response('{"choices":[{"message":{"content":"not json"}}]}', { status: 200 });
