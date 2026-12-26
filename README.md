@@ -120,17 +120,22 @@ Render's own free Postgres is not used because it is deleted 30 days after creat
 - **Free hosting has monthly caps.** The simulator sends about 1.8 GB a month to the database out of Render's 5 GB, and one open match page uses about 3 MB an hour. Render's 750 free hours are shared by a whole workspace, and one always-on service needs 744 in a 31 day month, so nothing else free should run beside it.
 - **Voice questions need Chrome, Edge or Safari.** The button is hidden elsewhere. On iPhone, wicket alerts need the app added to the Home Screen first.
 
-## AI usage log
+## How this was built
 
-| What | How AI was used |
+I directed, deployed and tested this project, and used an AI coding agent to write the code.
+
+### My part
+
+- **Requirements:** gave the features, API contract, technology choices and testing rules that the app was built to.
+- **Infrastructure:** set up the GitHub repository, the Supabase database, the Gemini key and the Render hosting, and released every version.
+- **Live testing:** ran the 25 check live test with 50 clients after each release. It exposed two problems that local tests had missed: a ball that took just over a second to arrive, and a sixth chat message that got past the limit. Both are fixed, and the live test passes.
+- **Hosting:** moved the app to its own Render workspace, so its free hours are not shared with my other projects.
+- **Device testing:** tested the live site on my phone, including wicket notifications.
+- **Data:** removed an abusive account and leftover test accounts from the live database with SQL.
+
+### AI usage log
+
+| Tool | Used for |
 |---|---|
-| Planning, code, tests and documentation | Written with Claude (Anthropic) working as a coding agent from the problem statement. Commits carry a `Co-Authored-By` line. |
-| Checks | Claude ran the test suite, the browser journeys and the load test, and fixed what they found: a stale scorecard on offline reload, a wrong library import, first innings data being resent with every ball, and database traffic that would have used up the free plan. |
-| Inside the product | Gemini and Groq models write commentary and innings highlights, answer questions and moderate chat, always behind the checks described in `ARCHITECTURE.md`. |
-
-### What I did myself
-
-- Chose the brief, and set up the GitHub repository, the Supabase database, the Gemini key and the Render deployment.
-- Ran `verify-live.mjs` from my laptop against the live site after each update. Those runs exposed two problems that local tests had missed: a ball that took just over a second to arrive, and a chat limit that slow AI moderation let through. I reported the results, and Claude wrote the fixes.
-- Moved the app to its own Render workspace, so its free hours are not shared with my other projects.
-- Tested the live site on my phone, including wicket notifications.
+| Claude (Anthropic) | Writing the code, tests and documentation, as a coding agent |
+| Gemini | Inside the app: commentary, innings highlights, match questions and chat moderation |
