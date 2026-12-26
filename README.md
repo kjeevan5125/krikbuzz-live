@@ -33,7 +33,7 @@ These two accounts exist for reviewers. The admin account can bowl extra balls, 
 
 ## Stack
 
-React 19, Vite and Tailwind on the front. Node 22, Express 5 and `ws` on the back, in TypeScript. PostgreSQL for storage. Redis is optional. Gemini, Groq or OpenRouter for AI. One Node process serves the site, the API, the WebSocket and the simulator.
+React 19, Vite and Tailwind on the front. Node 22, Express 5 and `ws` on the back, in TypeScript. PostgreSQL for storage. Redis is optional. Gemini for AI. One Node process serves the site, the API, the WebSocket and the simulator.
 
 ## Run it locally
 
@@ -63,7 +63,7 @@ To run two instances with Redis: `docker compose up --build`, then open ports 40
 | `DATABASE_URL` | Always | Postgres connection string |
 | `JWT_SECRET` | In production | Signs login tokens |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | To have an admin | Account created on start |
-| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Any one, for AI | Tried in turn; when all fail, fallbacks answer |
+| `GEMINI_API_KEY` | For AI | Commentary, highlights, questions and moderation. Without it, fallbacks answer |
 | `REDIS_URL` | For more than one instance | Pub/Sub and shared rate limits |
 
 ## API

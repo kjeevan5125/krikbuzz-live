@@ -16,7 +16,7 @@ flowchart LR
   end
   PG[(PostgreSQL)]
   R[(Redis Pub/Sub<br/>optional)]
-  LLM[Gemini / Groq / OpenRouter]
+  LLM[Gemini API]
   B -- HTTPS --> API
   B <-- /ws --> HUB
   SIM -- lease, then bowl --> M
@@ -145,7 +145,7 @@ A prompt asks the model to behave. Code checks that it did.
 - **Slow moderation.** Rules run first and always. The sender then waits up to 3 seconds for the AI on a first message, and 1 second on quick follow-ups, so that a slow AI cannot stretch five messages past the 10 second limit. If the AI is slower than that, the message goes out on the rules' word, and a late "no" deletes it for everyone.
 - **What this does not catch:** a sentence that uses a right number for the wrong thing within a cited fact. For example, it could swap two bowlers' figures if it cited both.
 
-**Never blocking.** Commentary is a background worker. One request covers up to 6 balls, because free AI plans limit requests per day. Each model has a daily budget (500 for Gemini, 100 for Groq by default) and is skipped for a time after an error, up to 1 hour if the provider asks for it. Commentary may use 75% of a budget; the rest is kept for people asking and chatting.
+**Never blocking.** Commentary is a background worker. One request covers up to 6 balls, because free AI plans limit requests per day. The app uses two Gemini Flash-Lite models. Each has a daily budget of 500 requests by default and is skipped for a time after an error, up to 1 hour if the provider asks for it. Commentary may use 75% of a budget; the rest is kept for people asking and chatting.
 
 ## What happens with 100,000 fans
 
