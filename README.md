@@ -1,0 +1,127 @@
+# Krikbuzz Live
+
+A real-time cricket match centre. Follow every ball, predict the next over, chat with other fans, and ask questions that are answered only from the stored scorecard.
+
+**Live:** LIVE_URL_HERE
+
+A demo match (id `demo`) is always being played. The server bowls a ball every 2.5 seconds, forever, whether or not anyone is watching.
+
+## Test logins
+
+| Role | Email | Password |
+|---|---|---|
+| Fan | `fan@krikbuzz.test` | `CricketFan#26` |
+| Admin | `reviewer@krikbuzz.test` | `UmpireDesk#26` |
+
+These two accounts exist for reviewers. The admin account can bowl extra balls, start or pause the exhibition match and delete chat messages. It cannot stop the demo or see anyone's password.
+
+## Feature status
+
+| | Requirement | Status | Where |
+|---|---|---|---|
+| M1 | Sign up, log in, scrypt hashes, JWT, fan and admin roles checked on the server | Done | `services/auth.ts` |
+| M2 | Sequenced ball feed, scoreboard with legal overs, extras, wickets, run rate | Done | `cricket/engine.ts`, `services/matches.ts` |
+| M3 | WebSocket fan-out, replay by `seq`, no gaps or repeats | Done | `realtime/hub.ts` |
+| M4 | Over predictions, locking, 10 / 3 / 0 scoring, live leaderboard | Done | `services/predictions.ts` |
+| M5 | Match chat, 5 messages per 10 seconds, moderation before storage, HTTP 422 | Done | `routes/api.ts`, `ai/moderation.ts` |
+| M6a | AI commentary from ball data only, never blocking the feed | Done, see [limits](#known-limits) | `ai/commentary.ts` |
+| M6b | Ask the Match, grounded, refuses what the data cannot answer | Done | `ai/ask.ts` |
+| M7 | Mobile first, loading, empty and error states, keyboard and screen reader support | Done | `web/src` |
+| G1 | Several instances with Redis Pub/Sub | Done, covered by a two instance test. The live link runs one instance | `realtime/bus.ts` |
+| G2 | Innings summary with 3 highlights | Done | `ai/summary.ts` |
+| Bonus | Wicket push notifications, installable PWA with offline scorecard, voice questions | Done | `services/push.ts`, `web/public/sw.js`, `components/Ask.tsx` |
+
+## Stack
+
+React 19, Vite and Tailwind on the front. Node 22, Express 5 and `ws` on the back, in TypeScript. PostgreSQL for storage. Redis is optional. Gemini, Groq or OpenRouter for AI. One Node process serves the site, the API, the WebSocket and the simulator.
+
+## Run it locally
+
+You need Node 20 or newer and Postgres.
+
+```bash
+git clone https://github.com/kjeevan5125/krikbuzz-live.git
+cd krikbuzz-live
+npm install
+createdb krikbuzz              # or: docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=krikbuzz postgres:16
+cp .env.example .env           # set DATABASE_URL, ADMIN_EMAIL and ADMIN_PASSWORD
+npm run dev                    # site on http://localhost:5173, API on http://localhost:4000
+```
+
+Tables are created on the first start. No AI key is needed: the app runs on its fallbacks without one.
+
+To run it as in production: `npm run build && node --env-file=.env server/dist/index.js`.
+
+To run two instances with Redis: `docker compose up --build`, then open ports 4001 and 4002.
+
+## Environment variables
+
+`.env.example` explains every variable. These matter most:
+
+| Name | Needed | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Always | Postgres connection string |
+| `JWT_SECRET` | In production | Signs login tokens |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | To have an admin | Account created on start |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Any one, for AI | Tried in turn; when all fail, fallbacks answer |
+| `REDIS_URL` | For more than one instance | Pub/Sub and shared rate limits |
+
+## API
+
+Send `Authorization: Bearer <token>` where a login is needed. Errors look like `{ "error": { "code": "OVER_LOCKED", "message": "..." } }`.
+
+| Endpoint | Login | Body | Returns |
+|---|---|---|---|
+| `GET /api/health` | | | `{ "status": "ok" }` |
+| `POST /api/auth/signup` | | `{ email, password, name }` | 201 `{ token, user }` |
+| `POST /api/auth/login` | | `{ email, password }` | `{ token, user }` |
+| `GET /api/matches` | | | `{ matches }` with scores |
+| `GET /api/matches/:id/balls?since=<seq>` | | | `{ balls, lastSeq, hasMore }`, ascending |
+| `POST /api/matches/:id/predictions` | Fan | `{ innings, over, bucket }`, over counts from 0 | 201, or 409 when locked or repeated |
+| `GET /api/matches/:id/leaderboard` | | `?scope=game` for the current game only | `{ leaderboard }` |
+| `POST /api/matches/:id/chat` | Fan | `{ text }` | 201, 422 when rejected, 429 when too fast |
+| `POST /api/matches/:id/ask` | | `{ question }` | `{ answer, source, facts }` |
+| `POST /api/matches/:id/simulate` | Admin | `{}`, or `{ action: "ball" \| "start" \| "stop", balls }` | `{ balls, match }` |
+
+The app also uses `GET /api/auth/me`, `GET /api/matches/:id`, `/summaries`, `GET /chat`, `GET /predictions`, `/push` and `GET /api/admin/overview`.
+
+**WebSocket:** `/ws?matchId=demo&since=<seq>`. Every ball is `{ "type": "ball", "seq": 123, ... }`. Other types are `hello`, `state`, `commentary`, `chat`, `chat_deleted`, `over_end`, `summary` and `presence`; none of them carries a top level `seq`.
+
+**What `since` means.** Any cursor of 1 or more gets every later ball, however old it is (REST pages at 5,000 and sets `hasMore`). `since=0` means "I have nothing yet" and gets the latest 1,000 balls, because the demo adds about 34,000 a day. Leaving `since` out of the WebSocket address means live balls only.
+
+## Tests
+
+```bash
+npm test                                     # needs Postgres on localhost:5432 (postgres / postgres)
+TEST_REDIS_URL=redis://localhost:6379 npm test   # also runs the two instance test
+npm run verify:live -- https://your-app      # contract check and 50 clients against a deployed link
+node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with many sockets
+```
+
+76 tests cover scoring rules (including 300 simulated games recounted independently), the API contract, prediction races, replay with 15 fans dropping at random while 300 balls are bowled, a lost Pub/Sub message, simulator failover, and AI answers that are wrong, slow or missing.
+
+## Deployment
+
+The live link runs on Render from `render.yaml`, with Postgres on Supabase.
+
+1. Create a Supabase project in Singapore. Copy the **Session pooler** connection string.
+2. In Render, choose New, then Blueprint, and pick this repository. Fill in the variables it asks for.
+3. Set the GitHub repository variable `LIVE_URL` to the address, so the keepalive workflow can ping it.
+4. Run `npm run verify:live -- <address>`.
+
+Render's own free Postgres is not used because it is deleted 30 days after creation.
+
+## Known limits
+
+- **AI commentary shares a free quota.** Free tiers allow a few hundred requests a day and the demo bowls about 34,000 balls a day. So six balls go into one request, and only while someone is watching. Every ball gets an instant line built from its own data, and the AI line replaces it a few seconds later. Lines from AI are labelled in the feed.
+- **The demo teams and players are fictional.** There is no feed from real matches.
+- **A free host can restart at any time.** The match resumes from the database at the next ball. Nothing is lost, but there can be a gap in time.
+- **Voice questions need Chrome, Edge or Safari.** The button is hidden elsewhere. On iPhone, wicket alerts need the app added to the Home Screen first.
+
+## AI usage log
+
+| What | How AI was used |
+|---|---|
+| Planning, code, tests and documentation | Written with Claude (Anthropic) working as a coding agent from the problem statement. Commits carry a `Co-Authored-By` line. |
+| Checks | Claude ran the test suite, the browser journeys and the load test, and fixed what they found: a stale scorecard on offline reload, a wrong library import, and first innings data being resent with every ball. |
+| Inside the product | Gemini and Groq models write commentary and innings highlights, answer questions and moderate chat, always behind the checks described in `ARCHITECTURE.md`. |

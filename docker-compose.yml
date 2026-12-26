@@ -1,0 +1,25 @@
+# Two app instances, one database, one Redis: the multi-instance setup in one command.
+#   docker compose up --build   then open http://localhost:4001 and http://localhost:4002
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: krikbuzz }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 2s, retries: 20 }
+  redis:
+    image: redis:7-alpine
+  app1: &app
+    build: .
+    depends_on: { db: { condition: service_healthy }, redis: { condition: service_started } }
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/krikbuzz
+      DATABASE_SSL: "false"
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-local-only-secret}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@krikbuzz.test}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-local-admin}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    ports: ["4001:4000"]
+  app2:
+    <<: *app
+    ports: ["4002:4000"]
