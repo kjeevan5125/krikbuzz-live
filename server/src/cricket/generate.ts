@@ -12,9 +12,19 @@ function weighted<T extends string>(rng: () => number, weights: Record<T, number
 }
 
 const LENGTHS = ['yorker', 'full', 'good length', 'back of a length', 'short'] as const;
-const DRIVES = ['drive', 'flick', 'sweep', 'push'] as const;
-const CROSS = ['cut', 'pull', 'punch', 'glance'] as const;
-const ZONES = ['cover', 'point', 'midwicket', 'long on', 'long off', 'square leg', 'fine leg', 'third man'] as const;
+/** Where each shot can really go. Nobody cuts the ball to long on. */
+const FULL_SHOTS = {
+  drive: ['cover', 'long off', 'long on'],
+  flick: ['midwicket', 'square leg', 'fine leg'],
+  sweep: ['square leg', 'fine leg'],
+  push: ['cover', 'midwicket'],
+};
+const SHORT_SHOTS = {
+  cut: ['point', 'third man'],
+  pull: ['midwicket', 'square leg'],
+  punch: ['cover', 'point'],
+  glance: ['fine leg', 'square leg'],
+};
 
 export function generateDelivery(s: MatchState, teams: Teams, oversLimit: number, rng: () => number): Delivery {
   const phase = s.over / oversLimit;
@@ -32,8 +42,8 @@ export function generateDelivery(s: MatchState, teams: Teams, oversLimit: number
   });
 
   const length = pick(rng, LENGTHS);
-  const shot = pick(rng, length === 'short' || length === 'back of a length' ? CROSS : DRIVES);
-  const zone = pick(rng, ZONES);
+  const [shot, zones] = pick(rng, Object.entries(length === 'short' || length === 'back of a length' ? SHORT_SHOTS : FULL_SHOTS));
+  const zone = pick(rng, zones);
   const base: Delivery = { batterRuns: 0, extras: 0, extraType: null, wicket: null, length, shot, zone };
 
   switch (event) {
@@ -42,7 +52,7 @@ export function generateDelivery(s: MatchState, teams: Teams, oversLimit: number
     case 'two': return { ...base, batterRuns: 2 };
     case 'three': return { ...base, batterRuns: 3 };
     case 'four': return { ...base, batterRuns: 4 };
-    case 'six': return { ...base, batterRuns: 6, zone: pick(rng, ['long on', 'long off', 'midwicket', 'cover']) };
+    case 'six': return { ...base, batterRuns: 6 };
     case 'wide': return { ...base, extras: rng() < 0.08 ? 5 : rng() < 0.15 ? 2 : 1, extraType: 'wide', shot: 'left alone' };
     case 'noball': return { ...base, extras: 1, extraType: 'noball', batterRuns: pick(rng, [0, 1, 1, 4, 6]) };
     case 'bye': return { ...base, extras: rng() < 0.2 ? 4 : 1, extraType: 'bye', shot: 'missed' };

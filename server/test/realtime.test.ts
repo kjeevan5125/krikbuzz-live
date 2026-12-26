@@ -104,6 +104,18 @@ describe('websocket hub', () => {
     f.close();
   });
 
+  it('sends a finished first innings once, not on every ball', async () => {
+    const f = s.ws('matchId=demo');
+    await until(() => f.of('hello').length === 1);
+    let changed = 0;
+    while (!changed) if ((await s.matches.bowl('demo'))!.inningsEnded) changed = await last();
+    await bowl(2);
+    await until(() => f.of('state').some((m) => m.state.seq === changed + 2));
+    const first = (seq: number) => 'first' in f.of('state').find((m) => m.state.seq === seq).state;
+    expect([first(changed), first(changed + 1), first(changed + 2)]).toEqual([true, false, false]);
+    f.close();
+  });
+
   it('chat reaches fans of that match only', async () => {
     const a = s.ws('matchId=demo');
     const b = s.ws('matchId=exhibition');

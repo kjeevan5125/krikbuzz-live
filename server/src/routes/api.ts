@@ -71,7 +71,8 @@ export function apiRoutes(s: Services) {
     const raw = req.query.since;
     const since = raw === undefined || raw === '' ? 0 : Number(raw);
     if (!Number.isInteger(since) || since < 0) throw new ApiError(400, 'BAD_SINCE', '"since" must be a whole number, zero or more.');
-    res.json(await hub.ballsSince(id(req), since, MAX_BALLS));
+    const limit = Math.min(MAX_BALLS, Math.max(1, Math.trunc(Number(req.query.limit)) || MAX_BALLS));
+    res.json(await hub.ballsSince(id(req), since, limit));
   });
   api.get('/matches/:id/summaries', async (req, res) => {
     await matches.teamsOf(id(req));

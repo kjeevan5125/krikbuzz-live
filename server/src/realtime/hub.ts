@@ -89,9 +89,11 @@ export class Hub {
     ws.on('pong', () => (client.alive = true));
     ws.on('message', () => (client.alive = true));
     ws.on('close', () => room.clients.delete(client));
-    this.write(client, JSON.stringify({ type: 'hello', matchId, lastSeq: room.lastSeq, replayFrom: cursor, state: room.state, viewers: this.viewers(matchId) }));
+    const greeted = room.state;
+    this.write(client, JSON.stringify({ type: 'hello', matchId, lastSeq: room.lastSeq, replayFrom: cursor, state: greeted, viewers: this.viewers(matchId) }));
     try {
       await this.replay(room, client);
+      if (room.state !== greeted) this.write(client, JSON.stringify({ type: 'state', state: room.state }));
     } catch (err) {
       console.error('[hub] replay failed:', (err as Error).message);
       ws.close(1011, 'Replay failed, reconnect with your last seq');
@@ -213,7 +215,9 @@ export class Hub {
 
   private deliver(room: Room, ball: BallMessage, state: MatchView) {
     const frame = JSON.stringify(ball);
-    const stateFrame = JSON.stringify({ type: 'state', state });
+    // A finished first innings never changes, so it is only sent when the innings changes. This halves the bytes per ball.
+    const sameInnings = room.state.round === state.round && room.state.innings === state.innings;
+    const stateFrame = JSON.stringify({ type: 'state', state: sameInnings ? { ...state, first: undefined } : state });
     room.lastSeq = ball.seq;
     room.state = state;
     room.lastBallAt = Date.now();
