@@ -127,3 +127,10 @@ Render's own free Postgres is not used because it is deleted 30 days after creat
 | Planning, code, tests and documentation | Written with Claude (Anthropic) working as a coding agent from the problem statement. Commits carry a `Co-Authored-By` line. |
 | Checks | Claude ran the test suite, the browser journeys and the load test, and fixed what they found: a stale scorecard on offline reload, a wrong library import, first innings data being resent with every ball, and database traffic that would have used up the free plan. |
 | Inside the product | Gemini and Groq models write commentary and innings highlights, answer questions and moderate chat, always behind the checks described in `ARCHITECTURE.md`. |
+
+### What I did myself
+
+- Chose the brief, and set up the GitHub repository, the Supabase database, the Gemini key and the Render deployment.
+- Ran `verify-live.mjs` from my laptop against the live site after each update. Those runs exposed two problems that local tests had missed: a ball that took just over a second to arrive, and a chat limit that slow AI moderation let through. I reported the results, and Claude wrote the fixes.
+- Moved the app to its own Render workspace, so its free hours are not shared with my other projects.
+- Tested the live site on my phone, including wicket notifications.
