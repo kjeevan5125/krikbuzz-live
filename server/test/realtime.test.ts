@@ -1,3 +1,4 @@
+import { connect, createServer } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { freshDatabase, range, startServer, TEST_REDIS, until, type Fan, type TestServer } from './helpers.js';
 
@@ -151,6 +152,37 @@ describe('simulator', () => {
     expect(all.rows[0].n).toBe(all.rows[0].m);
   });
 });
+
+it('recovers when the database link goes silent without an error', async () => {
+  const db2 = await freshDatabase();
+  const target = new URL(db2.url);
+  const upstream = { port: Number(target.port || 5432), host: target.hostname };
+  const silent = new Set<object>();
+  const links = new Set<object>();
+  const relay = createServer((app) => {
+    const link = {};
+    links.add(link);
+    const pg = connect(upstream);
+    app.on('data', (d) => silent.has(link) || pg.write(d));
+    pg.on('data', (d) => silent.has(link) || app.write(d));
+    const end = () => { app.destroy(); pg.destroy(); };
+    for (const s of [app, pg]) s.on('close', end).on('error', end);
+  });
+  await new Promise<void>((r) => relay.listen(0, r));
+  target.port = String((relay.address() as { port: number }).port);
+  target.hostname = '127.0.0.1';
+  const a = await startServer(target.toString());
+  a.simulator.start();
+  await until(() => a.simulator.status.ballsBowled >= 5);
+  links.forEach((l) => silent.add(l));
+  const before = a.simulator.status.ballsBowled;
+  await until(() => a.simulator.status.ballsBowled >= before + 5, 45_000);
+  const { rows } = await a.db.query(`SELECT count(*)::int AS n, max(seq) AS m FROM balls WHERE match_id = 'demo'`);
+  expect(rows[0].n).toBe(rows[0].m);
+  await a.close();
+  relay.close();
+  await db2.drop();
+}, 60_000);
 
 describe.skipIf(!TEST_REDIS)('two instances with Redis', () => {
   it('fans on both instances get every ball and every chat message', async () => {

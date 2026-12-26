@@ -118,6 +118,8 @@ Every instance runs the loop. Each automatic ball first takes or renews a row in
 
 I chose a lease row over a Postgres advisory lock because session locks do not work through transaction poolers, and over a Redis lock because the lock then lives in the same transaction as the write it protects.
 
+Every query gives up after 5 seconds on the client side, because a network that goes silent sends no error. The dead connection is dropped and the next tick uses a new one. If the demo still has not moved for two minutes, the process exits and the host restarts it.
+
 Ticks aim at fixed points in time, so a slow write does not make later balls drift.
 
 ## Predictions

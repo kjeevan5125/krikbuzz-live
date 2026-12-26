@@ -289,6 +289,12 @@ export class Hub {
     return { ...(await this.room(matchId)).state, viewers: this.viewers(matchId) };
   }
 
+  /** Milliseconds since this instance last saw a ball. */
+  quietFor(matchId: string) {
+    const room = this.ready.get(matchId);
+    return room ? Date.now() - room.lastBallAt : 0;
+  }
+
   viewers(matchId: string) {
     let total = this.ready.get(matchId)?.clients.size ?? 0;
     for (const [instance, r] of this.remote)

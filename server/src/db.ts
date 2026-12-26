@@ -17,6 +17,9 @@ export function createPool(url: string, ssl: boolean): Db {
     idleTimeoutMillis: 0,
     keepAlive: true,
     statement_timeout: 10000,
+    // statement_timeout is enforced by the database, so it cannot help when the network goes silent.
+    // This one is enforced here. Without it, one lost reply would stop the simulator for good.
+    query_timeout: 5000,
   });
   // An idle connection dropping must not crash the process; the pool replaces it.
   pool.on('error', (err) => console.error('[db] idle client error:', err.message));
@@ -32,7 +35,9 @@ export async function transaction<T>(db: Db, work: (tx: Tx) => Promise<T>): Prom
     await tx.query('COMMIT');
     return result;
   } catch (err) {
-    await tx.query('ROLLBACK').catch((e) => (broken = e));
+    // After a timeout the connection is not coming back. Postgres rolls back when it is dropped.
+    if (/timeout/i.test((err as Error).message)) broken = err as Error;
+    else await tx.query('ROLLBACK').catch((e) => (broken = e));
     throw err;
   } finally {
     tx.release(broken);
