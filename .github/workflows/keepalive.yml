@@ -1,5 +1,5 @@
 # A second, outside ping. The server also pings itself, but cannot wake itself once it is asleep.
-# Set the repository variable LIVE_URL to the deployed address.
+# A fork should set the repository variable LIVE_URL to its own address.
 name: Keep the demo awake
 on:
   schedule: [{ cron: "*/10 * * * *" }]
@@ -7,9 +7,8 @@ on:
 permissions: {}
 jobs:
   ping:
-    if: vars.LIVE_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
       - run: curl --fail --silent --show-error --max-time 90 --retry 2 --retry-all-errors "$LIVE_URL/api/health"
-        env: { LIVE_URL: "${{ vars.LIVE_URL }}" }
+        env: { LIVE_URL: "${{ vars.LIVE_URL || 'https://krikbuzz-live-jhuc.onrender.com' }}" }

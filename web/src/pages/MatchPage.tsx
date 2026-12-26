@@ -54,12 +54,23 @@ function LiveMatch({ id }: { id: string }) {
   const { state, balls, viewers, connection, caughtUp, savedAt, error, retry, loadEarlier } = useMatch(id, onEvent);
 
   // Balls replay by seq. Chat and leaderboards simply reload after a reconnect.
-  const online = connection === 'live';
+  const polling = connection === 'polling';
+  const online = connection === 'live' || polling;
   useEffect(() => {
     if (!online) return;
     setOverVersion((n) => n + 1);
     api<{ messages: ChatMessage[] }>(`/matches/${id}/chat`).then((r) => { setMessages(r.messages); setChatError(null); }).catch((e) => setChatError(messageOf(e)));
   }, [id, online]);
+
+  // Without a socket nothing is pushed, so chat and finished overs are fetched as well.
+  useEffect(() => {
+    if (!polling) return;
+    const t = setInterval(() => {
+      if (!document.hidden) api<{ messages: ChatMessage[] }>(`/matches/${id}/chat`).then((r) => setMessages(r.messages)).catch(() => {});
+    }, 4000);
+    return () => clearInterval(t);
+  }, [id, polling]);
+  useEffect(() => { if (polling) { setOverVersion((n) => n + 1); setSummaryVersion((n) => n + 1); } }, [polling, state?.over, state?.innings]);
 
   const select = (t: Tab) => {
     setTab(t);

@@ -2,7 +2,7 @@
 
 A real-time cricket match centre. Follow every ball, predict the next over, chat with other fans, and ask questions that are answered only from the stored scorecard.
 
-**Live:** _add the Render address here after deploying_
+**Live:** https://krikbuzz-live-jhuc.onrender.com
 
 A demo match (id `demo`) is always being played. The server bowls a ball every 2.5 seconds, forever, whether or not anyone is watching.
 
@@ -102,11 +102,11 @@ node scripts/load.mjs ws://localhost:4000 5000 20   # delivery delay with many s
 
 ## Deployment
 
-The live link is set up to run on Render from `render.yaml`, with Postgres on Supabase.
+The live link runs on Render from `render.yaml`, with Postgres on Supabase.
 
 1. Create a Supabase project in Singapore. Copy the **Session pooler** connection string.
 2. In Render, choose New, then Blueprint, and pick this repository. Fill in the variables it asks for.
-3. Set the GitHub repository variable `LIVE_URL` to the address, so the keepalive workflow can ping it.
+3. For your own copy, set the GitHub repository variable `LIVE_URL` to your address, so the keepalive workflow pings it.
 4. Run `npm run verify:live -- <address>`.
 
 Render's own free Postgres is not used because it is deleted 30 days after creation.

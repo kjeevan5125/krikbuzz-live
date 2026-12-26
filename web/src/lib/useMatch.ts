@@ -10,7 +10,8 @@ import { store } from './store';
 const FIRST_LOAD = 60;
 const KEEP = 400;
 
-export type Connection = 'connecting' | 'live' | 'reconnecting' | 'offline';
+/** `polling` means the network blocks WebSockets, so the same balls arrive over plain requests instead. */
+export type Connection = 'connecting' | 'live' | 'polling' | 'reconnecting' | 'offline';
 export interface MatchData {
   state: MatchView | null;
   balls: BallMessage[];
@@ -67,7 +68,29 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
     let target = 0;
     let recovered = 0;
     let opened = false;
+    let polling = 0;
     setError(null);
+
+    // Some offices, colleges and mobile networks block WebSockets. After two failed tries the feed
+    // switches to requests with the same `since` cursor, and keeps trying the socket behind it.
+    const poll = async () => {
+      if (stopped || !polling || document.hidden || cursor.current === null) return;
+      try {
+        const [{ balls }, { match }] = await Promise.all([
+          api<{ balls: BallMessage[] }>(`/matches/${id}/balls?since=${cursor.current}&limit=500`),
+          api<{ match: Match }>(`/matches/${id}`),
+        ]);
+        if (stopped || !polling) return;
+        for (const ball of balls) {
+          if (ball.seq <= cursor.current) continue;
+          cursor.current = ball.seq;
+          dispatch({ type: 'ball', ball });
+        }
+        dispatch({ type: 'snapshot', state: match, viewers: match.viewers });
+        setConnection('polling');
+      } catch { if (!stopped && polling) setConnection(navigator.onLine ? 'reconnecting' : 'offline'); }
+    };
+    const stopPolling = () => { window.clearInterval(polling); polling = 0; };
 
     const connect = () => {
       if (stopped) return;
@@ -85,6 +108,7 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
         switch (m.type) {
           case 'hello':
             failures = 0;
+            stopPolling();
             opened = true;
             target = m.lastSeq;
             // A cursor ahead of the server means its data was reset, so what we hold is from another life.
@@ -111,7 +135,11 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
       };
       socket.onclose = () => {
         if (stopped || socket !== ws) return;
-        setConnection(navigator.onLine ? 'reconnecting' : 'offline');
+        if (!polling) setConnection(navigator.onLine ? 'reconnecting' : 'offline');
+        if (failures >= 1 && !polling && navigator.onLine) {
+          polling = window.setInterval(() => void poll(), 2500);
+          void poll();
+        }
         // Growing waits with jitter, so thousands of fans do not all return in the same second.
         const wait = Math.min(10_000, 400 * 2 ** failures++) * (0.6 + Math.random() * 0.6);
         timer = window.setTimeout(connect, wait);
@@ -147,7 +175,7 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
       if (stopped || cursor.current === null || document.hidden) return;
       if (!ws || ws.readyState > WebSocket.OPEN) { failures = 0; connect(); }
     };
-    const lost = () => { setConnection('offline'); ws?.close(); };
+    const lost = () => { stopPolling(); setConnection('offline'); ws?.close(); };
     // Phones can leave a dead socket looking open. A live match is never quiet for this long.
     const stale = window.setInterval(() => {
       if (ws?.readyState === WebSocket.OPEN && Date.now() - lastMessage > 15_000) ws.close();
@@ -163,6 +191,7 @@ export function useMatch(id: string, onEvent: (e: MatchEvent) => void) {
     document.addEventListener('visibilitychange', wake);
     return () => {
       stopped = true;
+      stopPolling();
       save();
       clearTimeout(timer);
       clearTimeout(hiddenTimer);

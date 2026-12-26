@@ -106,6 +106,8 @@ sequenceDiagram
 
 The risky moment is the change from replay to live. A ball bowled during replay is not pushed to that socket. The loop simply finds that the cursor is behind the newest ball and keeps going. Checking "am I caught up?" and switching to live happen in one JavaScript tick, so no ball can land between them. There is no buffer to merge and nothing to de-duplicate.
 
+If a network blocks WebSockets, the client switches after two failed tries to `GET /balls?since=<seq>` every 2.5 seconds with the same cursor, and keeps trying the socket in the background.
+
 A tab left in the background for two minutes closes its socket, and catches up the same way when it is opened again.
 
 The client checks again. It ignores a `seq` it has seen, and if it ever sees a jump it reconnects from its cursor. It waits longer after each failure, with random jitter, so a restart does not bring everyone back in the same second.
